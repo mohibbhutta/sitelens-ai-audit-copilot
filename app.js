@@ -1,0 +1,42 @@
+'use strict';
+const $=id=>document.getElementById(id);
+const sample='<!doctype html>\n<html><head><title>Welcome</title></head><body>\n<h2>Our studio</h2><img src="hero.jpg"><img src="team.jpg" alt="Our team">\n<a href="/contact"></a><input type="email" placeholder="Email">\n<script src="theme.js"><\/script></body></html>';
+const audit=source=>{
+ const t=document.createElement('template');t.innerHTML=source;const d=t.content;
+ const all=s=>[...d.querySelectorAll(s)], first=s=>d.querySelector(s), count=s=>all(s).length, val=(s,a)=>first(s)?.getAttribute(a)?.trim()||'', txt=e=>(e?.textContent||'').trim(), rows=[];
+ const add=(id,category,title,status,detail,fix)=>rows.push({id,category,title,status,detail,fix});
+ const check=(id,c,title,good,detail,fix,bad='issue')=>add(id,c,title,good?'pass':bad,detail,good?'No change needed.':fix);
+ const title=txt(first('title')), desc=val('meta[name="description" i]','content'), canonical=val('link[rel~="canonical" i]','href'), h1=count('h1');
+ check('title','SEO','Page title',!!title,title?'Title present ('+title.length+' characters).':'No title found.','Add a descriptive, unique <title>.');
+ check('description','SEO','Meta description',!!desc,desc?'Description present ('+desc.length+' characters).':'No description found.','Add a concise page-specific meta description.','warn');
+ check('canonical','SEO','Canonical URL',/^https?:\/\//i.test(canonical),canonical?'Canonical attribute found.':'No absolute canonical found.','Set an absolute canonical URL if appropriate.','warn');
+ check('h1','SEO','Main heading',h1===1,h1+' H1 element(s).','Use one clear primary heading; review the heading hierarchy.','warn');
+ const robots=val('meta[name="robots" i]','content');
+ check('robots','SEO','Robots directive',!/(?:^|[ ,])noindex(?:$|[ ,])/i.test(robots),robots?'Robots meta directive present.':'No robots meta found; indexability depends on more than HTML.','Remove noindex only if this page is intended for indexing.');
+ check('language','Accessibility','Document language',/<html\b[^>]*\blang\s*=\s*(?:"[^"]+"|'[^']+'|[^\s>]+)/i.test(source),'Language declaration inspected in source.','Specify an appropriate lang attribute on <html>.');
+ const images=all('img'),missingAlt=images.filter(e=>!e.hasAttribute('alt')).length;
+ check('alt','Accessibility','Image alt attributes',!missingAlt,missingAlt+' of '+images.length+' images missing alt.','Add meaningful alt text, or alt="" for decorative images.');
+ const accessible=e=>txt(e)||e.getAttribute('aria-label')?.trim()||e.getAttribute('aria-labelledby')?.trim()||[...e.querySelectorAll('img')].some(i=>i.getAttribute('alt')?.trim())||e.getAttribute('title')?.trim();
+ const unlabeled=all('a[href],button').filter(e=>!accessible(e)).length;
+ check('actions','Accessibility','Link and button names',!unlabeled,unlabeled+' links/buttons with no obvious accessible name.','Give each interactive control descriptive accessible text.');
+ const controls=all('input:not([type="hidden" i]):not([type="button" i]):not([type="submit" i]):not([type="reset" i]),select,textarea'), labels=all('label'), unlabeledInputs=controls.filter(e=>!e.getAttribute('aria-label')&&!e.getAttribute('aria-labelledby')&&!e.closest('label')&&!labels.some(l=>e.id&&l.htmlFor===e.id)).length;
+ check('forms','Accessibility','Form control labels',!unlabeledInputs,unlabeledInputs+' control(s) without an obvious label.','Associate each input with a visible label.');
+ check('viewport','Performance','Mobile viewport',/width\s*=\s*device-width/i.test(val('meta[name="viewport" i]','content')),'Responsive viewport declaration inspected.','Add the device-width viewport meta tag.');
+ const dim=images.filter(e=>!e.getAttribute('width')||!e.getAttribute('height')).length;
+ check('dimensions','Performance','Image dimensions',!dim,dim+' of '+images.length+' images lack explicit dimensions.','Set width and height or reserve intrinsic space via CSS.','warn');
+ const scripts=all('script[src]').filter(e=>!e.hasAttribute('async')&&!e.hasAttribute('defer')&&e.getAttribute('type')!=='module').length;
+ check('scripts','Performance','Potential blocking scripts',!scripts,scripts+' external script(s) without async/defer/module.','Review placement and defer non-critical scripts where safe.','warn');
+ const bytes=new TextEncoder().encode(source).length;
+ check('size','Performance','HTML document size',bytes<=200000,Math.round(bytes/1024)+' KiB of source (uncompressed).','Review large inline assets and markup.','warn');
+ return rows;
+};
+let rows=[],filter='All',lastPlan='',version=0;
+function clear(){version++;rows=[];lastPlan='';$('plan').hidden=true;$('plan').textContent='';$('generate').disabled=true;$('export').disabled=true;$('summary').textContent='Run an audit to see your results.';['pass','warn','issue'].forEach(id=>$(id).textContent='—');$('findings').replaceChildren(Object.assign(document.createElement('p'),{className:'empty',textContent:'Your findings will appear here.'}));$('aiStatus').textContent='Requires the included local server and an installed Ollama model.'}
+function display(){const list=$('findings');list.replaceChildren(); const ordered=rows.filter(r=>filter==='All'||r.category===filter).sort((a,b)=>['issue','warn','pass'].indexOf(a.status)-['issue','warn','pass'].indexOf(b.status));for(const r of ordered){const el=document.createElement('article');el.className='finding';const s=document.createElement('span');s.className='status '+r.status;s.textContent=r.status+' · '+r.category;const h=document.createElement('h3');h.textContent=r.title;const p=document.createElement('p');p.textContent=r.detail;const f=document.createElement('p');f.textContent=r.fix;el.append(s,h,p,f);list.append(el)}}
+$('sample').onclick=()=>{$('source').value=sample;clear();$('inputStatus').textContent='Example loaded. Run the audit.'};
+$('source').addEventListener('input',clear);
+$('file').onchange=async e=>{const f=e.target.files[0];if(!f)return;if(f.size>2e6){$('inputStatus').textContent='Please choose an HTML file under 2 MB.';return}try{$('source').value=await f.text();clear();$('inputStatus').textContent='File loaded locally.'}catch{$('inputStatus').textContent='Could not read the file.'}finally{e.target.value=''}};
+$('run').onclick=()=>{const source=$('source').value;if(!source.trim()||new TextEncoder().encode(source).length>2e6){$('inputStatus').textContent='Enter HTML under 2 MB.';return}clear();rows=audit(source);for(const s of ['pass','warn','issue'])$(s).textContent=rows.filter(r=>r.status===s).length;$('summary').textContent=rows.length+' static checks completed. Issues appear first.';$('inputStatus').textContent='Audit complete. Source stayed in this browser.';$('generate').disabled=false;$('export').disabled=false;display()};
+$('filters').onclick=e=>{const b=e.target.closest('[data-filter]');if(!b)return;filter=b.dataset.filter;$('filters').querySelectorAll('button').forEach(x=>{x.classList.toggle('active',x===b);x.setAttribute('aria-pressed',String(x===b))});if(rows.length)display()};
+$('export').onclick=()=>{const contents={tool:'SiteLens',scope:'Static HTML source checks only',generatedAt:new Date().toISOString(),findings:rows,localAIPlan:lastPlan||null};const url=URL.createObjectURL(new Blob([JSON.stringify(contents,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='sitelens-report.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+$('aiForm').onsubmit=async e=>{e.preventDefault();if(!rows.length)return;if(!['127.0.0.1','localhost'].includes(location.hostname)||location.port!=='8787'){$('aiStatus').textContent='Start the local server using node server.mjs, then open http://127.0.0.1:8787.';return}const v=version;$('generate').disabled=true;$('aiStatus').textContent='Requesting your local AI model…';$('plan').hidden=true;lastPlan='';try{const r=await fetch('/api/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:$('model').value,findings:rows.map(({id,status})=>({id,status}))})});const data=await r.json();if(!r.ok)throw Error(data.error||'Local AI unavailable.');if(v!==version)return;lastPlan=data.plan;$('plan').textContent=lastPlan;$('plan').hidden=false;$('aiStatus').textContent='Generated by your local model. Verify recommendations.'}catch(err){if(v===version)$('aiStatus').textContent=err.message||'Local AI unavailable.'}finally{if(v===version)$('generate').disabled=false}};
